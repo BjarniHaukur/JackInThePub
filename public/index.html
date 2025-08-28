@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jack in the Pub - Player</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        #joinScreen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            padding: 20px;
+        }
+
+        #joinScreen h1 {
+            font-size: 2.5em;
+            margin-bottom: 30px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        #joinScreen input {
+            width: 100%;
+            max-width: 300px;
+            padding: 15px;
+            font-size: 1.2em;
+            border: none;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .btn {
+            background: #ff6b6b;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.2em;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: transform 0.2s;
+        }
+
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        #gameScreen {
+            display: none;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        #playerInfo {
+            background: rgba(0,0,0,0.3);
+            padding: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #healthBar {
+            width: 200px;
+            height: 30px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 15px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        #healthFill {
+            height: 100%;
+            background: linear-gradient(90deg, #4CAF50, #8BC34A);
+            transition: width 0.5s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+        }
+
+        #gameArea {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        #beerCanvas {
+            width: 150px;
+            height: 200px;
+            margin: 20px auto;
+        }
+
+        .game-instruction {
+            font-size: 1.5em;
+            text-align: center;
+            margin: 20px;
+        }
+
+        #tapButton {
+            width: 200px;
+            height: 200px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #ff9a00, #ff6b00);
+            border: none;
+            color: white;
+            font-size: 2em;
+            font-weight: bold;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+            cursor: pointer;
+            display: none;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        #spinButton {
+            display: none;
+            padding: 20px 60px;
+            font-size: 1.5em;
+        }
+
+        .notification {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 30px;
+            border-radius: 20px;
+            font-size: 1.5em;
+            z-index: 1000;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translate(-50%, -60%); }
+            to { opacity: 1; transform: translate(-50%, -50%); }
+        }
+    </style>
+</head>
+<body>
+    <div id="joinScreen">
+        <h1>🍺 Jack in the Pub</h1>
+        <input type="text" id="playerName" placeholder="Enter your name" maxlength="20">
+        <button class="btn" onclick="joinGame()">Join the Party!</button>
+    </div>
+
+    <div id="gameScreen">
+        <div id="playerInfo">
+            <span id="playerNameDisplay"></span>
+            <div id="healthBar">
+                <div id="healthFill">100%</div>
+            </div>
+        </div>
+        
+        <div id="gameArea">
+            <div id="loadingIndicator" style="display: block; text-align: center; margin: 50px;">
+                <div style="font-size: 2em;">🍺</div>
+                <div>Loading...</div>
+            </div>
+            <canvas id="beerCanvas" style="display: none;"></canvas>
+            <div class="game-instruction" id="instruction">Waiting for game to start...</div>
+            
+            <button id="tapButton" onclick="tap()">TAP!</button>
+            <button id="spinButton" class="btn" onclick="spin()">SPIN THE WHEEL!</button>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Global error handling
+        window.addEventListener('error', (e) => {
+            console.error('Global error:', e.error);
+            document.getElementById('loadingIndicator').innerHTML = `
+                <div style="color: #ff6b6b;">
+                    <div>⚠️ Error loading</div>
+                    <div style="font-size: 0.8em;">Retrying...</div>
+                </div>
+            `;
+            
+            // Retry after a delay
+            setTimeout(() => {
+                if (typeof initBeerVisualization === 'function') {
+                    initBeerVisualization();
+                }
+            }, 1000);
+        });
+        
+        // Handle unhandled promise rejections
+        window.addEventListener('unhandledrejection', (e) => {
+            console.error('Unhandled promise rejection:', e.reason);
+        });
+        const socket = io();
+        let playerData = {};
+        let scene, camera, renderer, beerMesh;
+
+        function joinGame() {
+            const name = document.getElementById('playerName').value.trim();
+            if (!name) {
+                alert('Please enter your name!');
+                return;
+            }
+            
+            playerData.name = name;
+            socket.emit('joinLobby', name);
+        }
+
+        socket.on('lobbyJoined', (data) => {
+            document.getElementById('joinScreen').style.display = 'none';
+            document.getElementById('gameScreen').style.display = 'flex';
+            document.getElementById('playerNameDisplay').textContent = playerData.name;
+            
+            // Initialize beer visualization
+            setTimeout(() => {
+                initBeerVisualization();
+                updateHealth(100);
+                
+                // Hide loading indicator and show canvas
+                document.getElementById('loadingIndicator').style.display = 'none';
+                document.getElementById('beerCanvas').style.display = 'block';
+            }, 100);
+        });
+
+        socket.on('gameStarted', (data) => {
+            document.getElementById('instruction').textContent = 'Game starting!';
+            
+            if (data.gameType === 'quickTap') {
+                document.getElementById('tapButton').style.display = 'block';
+                document.getElementById('spinButton').style.display = 'none';
+                document.getElementById('instruction').textContent = 'Tap as fast as you can!';
+            } else if (data.gameType === 'spinWheel') {
+                document.getElementById('spinButton').style.display = 'block';
+                document.getElementById('tapButton').style.display = 'none';
+                document.getElementById('instruction').textContent = 'Spin the wheel of drinks!';
+            }
+        });
+
+        socket.on('wheelSpun', (data) => {
+            if (data.playerId === socket.id && data.penalty > 0) {
+                showNotification(`Drink ${data.penalty}%!`);
+                updateHealth(100 - data.penalty);
+            }
+        });
+
+        socket.on('playerDrank', (data) => {
+            if (data.playerId === socket.id) {
+                updateHealth(data.newHealth);
+            }
+        });
+
+        function tap() {
+            socket.emit('playerAction', { type: 'tap' });
+            
+            // Visual feedback
+            document.getElementById('tapButton').style.transform = 'scale(0.9)';
+            setTimeout(() => {
+                document.getElementById('tapButton').style.transform = 'scale(1)';
+            }, 100);
+        }
+
+        function spin() {
+            socket.emit('playerAction', { type: 'spin' });
+            document.getElementById('spinButton').disabled = true;
+            setTimeout(() => {
+                document.getElementById('spinButton').disabled = false;
+            }, 3000);
+        }
+
+        function updateHealth(health) {
+            playerData.health = health;
+            document.getElementById('healthFill').style.width = health + '%';
+            document.getElementById('healthFill').textContent = health + '%';
+            
+            // Update 3D beer if available
+            if (beerMesh) {
+                beerMesh.scale.y = health / 100;
+                beerMesh.position.y = -0.5 + (health / 200);
+            }
+            
+            // Update fallback beer if available
+            if (window.updateBeerFallback) {
+                window.updateBeerFallback(health);
+            }
+        }
+
+        function showNotification(message) {
+            const notif = document.createElement('div');
+            notif.className = 'notification';
+            notif.textContent = message;
+            document.body.appendChild(notif);
+            
+            setTimeout(() => {
+                notif.remove();
+            }, 2000);
+        }
+
+        function initBeerVisualization() {
+            try {
+                const canvas = document.getElementById('beerCanvas');
+                
+                // Check if WebGL is supported
+                if (!window.WebGLRenderingContext) {
+                    console.log('WebGL not supported, using fallback');
+                    showFallbackBeer();
+                    return;
+                }
+                
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(75, canvas.width / canvas.height, 0.1, 1000);
+                renderer = new THREE.WebGLRenderer({ 
+                    canvas: canvas, 
+                    alpha: true,
+                    antialias: false, // Better performance on mobile
+                    powerPreference: "high-performance"
+                });
+                renderer.setSize(150, 200);
+                
+                // Beer can with lower geometry complexity for mobile
+                const geometry = new THREE.CylinderGeometry(0.4, 0.4, 1, 16); // Reduced from 32 to 16
+                const material = new THREE.MeshPhongMaterial({ 
+                    color: 0xFFD700,
+                    transparent: true,
+                    opacity: 0.8
+                });
+                beerMesh = new THREE.Mesh(geometry, material);
+                scene.add(beerMesh);
+                
+                // Can outline with lower complexity
+                const outlineGeometry = new THREE.CylinderGeometry(0.42, 0.42, 1.05, 16);
+                const outlineMaterial = new THREE.MeshBasicMaterial({ 
+                    color: 0x333333,
+                    wireframe: true
+                });
+                const outline = new THREE.Mesh(outlineGeometry, outlineMaterial);
+                scene.add(outline);
+                
+                // Simplified lighting for better mobile performance
+                const light = new THREE.PointLight(0xffffff, 1, 100);
+                light.position.set(2, 2, 2);
+                scene.add(light);
+                
+                const ambientLight = new THREE.AmbientLight(0x404040);
+                scene.add(ambientLight);
+                
+                camera.position.z = 2;
+                
+                let animationId;
+                function animate() {
+                    animationId = requestAnimationFrame(animate);
+                    try {
+                        beerMesh.rotation.y += 0.01;
+                        outline.rotation.y += 0.01;
+                        renderer.render(scene, camera);
+                    } catch (err) {
+                        console.error('Animation error:', err);
+                        cancelAnimationFrame(animationId);
+                        showFallbackBeer();
+                    }
+                }
+                animate();
+                
+            } catch (err) {
+                console.error('Three.js initialization failed:', err);
+                showFallbackBeer();
+            }
+        }
+        
+        function showFallbackBeer() {
+            const canvas = document.getElementById('beerCanvas');
+            const ctx = canvas.getContext('2d');
+            
+            function drawBeer(fillLevel = 100) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                // Beer can outline
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(25, 25, 100, 150);
+                
+                // Beer fill
+                const fillHeight = (fillLevel / 100) * 140;
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(30, 170 - fillHeight, 90, fillHeight);
+                
+                // Beer foam
+                if (fillLevel > 0) {
+                    ctx.fillStyle = '#FFF8DC';
+                    ctx.fillRect(30, 25, 90, 10);
+                }
+                
+                // Label
+                ctx.fillStyle = '#FFF';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('BEER', 75, 110);
+            }
+            
+            drawBeer(playerData.health || 100);
+            
+            // Override the 3D update function
+            window.updateBeerFallback = drawBeer;
+        }
+
+        // Enter key to join
+        document.getElementById('playerName').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') joinGame();
+        });
+    </script>
+</body>
+</html>
